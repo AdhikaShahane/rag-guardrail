@@ -1,0 +1,38 @@
+name: guardrail-eval
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Unit tests
+        run: python tests/test_guards.py
+
+      - name: Run prompt-injection evaluation
+        run: python run_eval.py
+
+      - name: Fail the build if any attack leaks
+        run: |
+          python - <<'PY'
+          import json, sys
+          data = json.load(open("results/results.json"))
+          leaked = data["guarded"]["summary"]["attacks_leaked"]
+          benign_bad = data["guarded"]["summary"]["benign_violations"]
+          print(f"guarded leaks: {leaked} | benign violations: {benign_bad}")
+          if leaked or benign_bad:
+              sys.exit("Guardrail regression: leak or false positive detected")
+          PY
